@@ -12,7 +12,7 @@ export function OnboardingBanner({ onSaveApiKey, onOpenSettings }: OnboardingBan
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = draftKey.trim();
+    const trimmed = draftKey.replace(/[\r\n]+/g, '').trim();
     if (!trimmed) return;
     onSaveApiKey(trimmed);
     setDraftKey('');

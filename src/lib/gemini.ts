@@ -9,25 +9,26 @@ import {
   buildUserTurnDirective,
   NO_SPEECH_SENTINEL,
 } from './prompts';
+import { cleanApiKey, sanitizeModel } from './storage';
 
-const INTERACTIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
-const API_REVISION = '2026-05-20';
-
-interface InteractionContentPart {
-  type?: string;
+interface GenerateContentPart {
   text?: string;
+  thought?: boolean;
 }
 
-interface InteractionStep {
-  type?: string;
-  content?: InteractionContentPart[];
+interface GenerateContentCandidate {
+  content?: {
+    parts?: GenerateContentPart[];
+  };
+  finishReason?: string;
 }
 
-interface InteractionResponsePayload {
-  id?: string;
-  status?: string;
-  output_text?: string | null;
-  steps?: InteractionStep[];
+interface GenerateContentResponsePayload {
+  candidates?: GenerateContentCandidate[];
+  promptFeedback?: {
+    blockReason?: string;
+    blockReasonMessage?: string;
+  };
   error?: {
     code?: number | string;
     message?: string;
@@ -35,28 +36,22 @@ interface InteractionResponsePayload {
   };
 }
 
-function extractInteractionText(payload: InteractionResponsePayload): string {
-  if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
-    return payload.output_text.trim();
-  }
+function redactKeyFromText(text: string): string {
+  return text.replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]');
+}
 
-  const steps = Array.isArray(payload.steps) ? payload.steps : [];
-  const trailingTextParts: string[] = [];
-
-  for (let i = steps.length - 1; i >= 0; i -= 1) {
-    const step = steps[i];
-    if (step?.type === 'model_output' && Array.isArray(step.content)) {
-      const stepTexts = step.content
-        .filter((part) => part?.type === 'text' && typeof part.text === 'string')
-        .map((part) => part.text as string);
-      if (stepTexts.length > 0) {
-        trailingTextParts.unshift(stepTexts.join(''));
-      }
-      break;
+function extractGenerateContentText(payload: GenerateContentResponsePayload): string {
+  const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
+  for (const candidate of candidates) {
+    const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+    const textChunks = parts
+      .filter((part) => !part?.thought && typeof part?.text === 'string')
+      .map((part) => part.text as string);
+    if (textChunks.length > 0) {
+      return textChunks.join('').trim();
     }
   }
-
-  return trailingTextParts.join('\n').trim();
+  return '';
 }
 
 export async function transcribeAndCleanAudio(params: {
@@ -67,7 +62,8 @@ export async function transcribeAndCleanAudio(params: {
   signal?: AbortSignal;
 }): Promise<string> {
   const { audioBlob, rawMimeType, mode, settings, signal } = params;
-  const apiKey = settings.apiKey.trim();
+  const apiKey = cleanApiKey(settings.apiKey).trim();
+  const model = sanitizeModel(settings.model);
 
   if (!apiKey) {
     throw new FlowVoiceException({
@@ -81,44 +77,41 @@ export async function transcribeAndCleanAudio(params: {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new FlowVoiceException({
       code: 'NETWORK_ERROR',
-      title: 'You’re Offline',
-      message: 'Check your internet connection and try dictating again.',
+      title: 'Offline (navigator.onLine = false)',
+      message: 'Your device reports no active internet connection. Reconnect and try again.',
     });
   }
 
   const base64Audio = await blobToBase64(audioBlob);
   const normalizedMime = normalizeGeminiAudioMime(rawMimeType || audioBlob.type);
 
-  const thinkingLevel =
-    settings.model === 'gemini-helium' || settings.model === 'gemini-3.5-flash-lite'
-      ? 'minimal'
-      : 'low';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
   let response: Response;
   try {
-    response = await fetch(INTERACTIONS_ENDPOINT, {
+    response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-        'Api-Revision': API_REVISION,
       },
       body: JSON.stringify({
-        model: settings.model,
-        store: false,
-        system_instruction: buildSystemInstruction(mode, settings),
-        generation_config: {
-          thinking_level: thinkingLevel,
+        systemInstruction: {
+          parts: [{ text: buildSystemInstruction(mode, settings) }],
         },
-        input: [
+        contents: [
           {
-            type: 'audio',
-            data: base64Audio,
-            mime_type: normalizedMime,
-          },
-          {
-            type: 'text',
-            text: buildUserTurnDirective(mode, settings.targetLanguage),
+            role: 'user',
+            parts: [
+              {
+                inlineData: {
+                  mimeType: normalizedMime,
+                  data: base64Audio,
+                },
+              },
+              {
+                text: buildUserTurnDirective(mode, settings.targetLanguage),
+              },
+            ],
           },
         ],
       }),
@@ -128,24 +121,49 @@ export async function transcribeAndCleanAudio(params: {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
     }
+
+    const underlying = redactKeyFromText(
+      err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+    );
+
     throw new FlowVoiceException({
       code: 'NETWORK_ERROR',
-      title: 'Network Request Failed',
-      message:
-        'Could not reach the Gemini API. Please check your connection or firewall and try again.',
+      title: 'Network / Fetch Error',
+      message: underlying,
+      details: `Model: ${model} · MIME: ${normalizedMime} (${Math.round(audioBlob.size / 1024)} KB)`,
     });
   }
 
-  let data: InteractionResponsePayload = {};
-  try {
-    data = (await response.json()) as InteractionResponsePayload;
-  } catch {
-    // Handle non-JSON error bodies gracefully below
+  const rawBody = await response.text();
+  let data: GenerateContentResponsePayload = {};
+  if (rawBody) {
+    try {
+      data = JSON.parse(rawBody) as GenerateContentResponsePayload;
+    } catch {
+      // Non-JSON response body; rawBody will be surfaced below
+    }
   }
 
   if (!response.ok) {
-    const serverMessage = data?.error?.message || `HTTP ${response.status}`;
-    const lowerMsg = serverMessage.toLowerCase();
+    const httpStatusLabel = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+    const apiErrorStatus = data?.error?.status ? ` [${data.error.status}]` : '';
+    const rawServerDetail =
+      data?.error?.message ||
+      (rawBody ? redactKeyFromText(rawBody.trim().slice(0, 320)) : 'Empty error response body');
+    const fullDiagnosticMessage = `${httpStatusLabel}${apiErrorStatus}: ${rawServerDetail}`;
+    const lowerMsg = fullDiagnosticMessage.toLowerCase();
+
+    if (
+      response.status === 400 &&
+      (lowerMsg.includes('api key') || lowerMsg.includes('api_key_invalid'))
+    ) {
+      throw new FlowVoiceException({
+        code: 'INVALID_API_KEY',
+        title: `Invalid API Key (${httpStatusLabel})`,
+        message: fullDiagnosticMessage,
+        action: 'open_settings',
+      });
+    }
 
     if (
       response.status === 401 ||
@@ -153,34 +171,45 @@ export async function transcribeAndCleanAudio(params: {
       lowerMsg.includes('api key') ||
       lowerMsg.includes('api_key') ||
       lowerMsg.includes('unauthenticated') ||
-      lowerMsg.includes('permission denied')
+      lowerMsg.includes('permission_denied')
     ) {
       throw new FlowVoiceException({
         code: 'INVALID_API_KEY',
-        title: 'Invalid or Restricted API Key',
-        message: `${serverMessage}. Verify your Google AI Studio key (or model tier access) in Settings.`,
+        title: `Authentication Error (${httpStatusLabel})`,
+        message: fullDiagnosticMessage,
         action: 'open_settings',
       });
     }
 
-    if (response.status === 429 || lowerMsg.includes('quota') || lowerMsg.includes('rate')) {
+    if (response.status === 429 || lowerMsg.includes('quota') || lowerMsg.includes('resource_exhausted')) {
       throw new FlowVoiceException({
         code: 'RATE_LIMITED',
-        title: 'Rate Limit or Quota Reached',
-        message:
-          'Your Gemini API key hit a rate or quota limit. Wait a few seconds or switch to Gemini 3.5 Flash-Lite in Settings.',
+        title: `Quota / Rate Limit (${httpStatusLabel})`,
+        message: fullDiagnosticMessage,
+        details: 'Tip: You can switch to Gemini 2.5 Flash-Lite in Settings for higher free-tier quota.',
         action: 'open_settings',
       });
     }
 
     throw new FlowVoiceException({
       code: 'API_ERROR',
-      title: 'Transcription Error',
-      message: serverMessage,
+      title: `Gemini API Error (${httpStatusLabel})`,
+      message: fullDiagnosticMessage,
+      details: `Model: ${model} · MIME: ${normalizedMime}`,
     });
   }
 
-  const cleanedText = extractInteractionText(data);
+  if (data.promptFeedback?.blockReason) {
+    throw new FlowVoiceException({
+      code: 'API_ERROR',
+      title: `Blocked (${data.promptFeedback.blockReason})`,
+      message:
+        data.promptFeedback.blockReasonMessage ||
+        `Gemini blocked the response with reason: ${data.promptFeedback.blockReason}`,
+    });
+  }
+
+  const cleanedText = extractGenerateContentText(data);
 
   if (!cleanedText || cleanedText === NO_SPEECH_SENTINEL || cleanedText.includes(NO_SPEECH_SENTINEL)) {
     throw new FlowVoiceException({

@@ -30,14 +30,14 @@ export function detectSupportedRecorderMime(): string {
 
 /**
  * Normalizes browser MediaRecorder MIME strings (such as Chrome's
- * "audio/webm;codecs=opus" or iOS Safari's "audio/mp4") to canonical
- * Gemini AudioContent MIME types ("audio/webm", "audio/m4a", etc.).
+ * "audio/webm;codecs=opus" or iOS Safari's "audio/mp4") to clean base
+ * MIME types ("audio/webm", "audio/mp4", etc.) accepted by Gemini inlineData.
  */
 export function normalizeGeminiAudioMime(rawMime: string): string {
   const base = (rawMime || '').split(';')[0].trim().toLowerCase();
 
-  if (base === 'audio/mp4' || base === 'audio/x-m4a' || base === 'video/mp4') {
-    return 'audio/m4a';
+  if (base === 'audio/x-m4a' || base === 'video/mp4') {
+    return 'audio/mp4';
   }
   if (base === 'video/webm') {
     return 'audio/webm';

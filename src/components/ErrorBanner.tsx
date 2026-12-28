@@ -20,9 +20,14 @@ export function ErrorBanner({ error, onDismiss, onOpenSettings }: ErrorBannerPro
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-signal-amber" />
         <div className="min-w-0">
           <p className="text-xs font-semibold text-ink-100">{error.title}</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-ink-400 break-words">
+          <p className="mt-0.5 font-mono text-[11px] leading-relaxed text-ink-200 break-words">
             {error.message}
           </p>
+          {error.details && (
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-400 break-words">
+              {error.details}
+            </p>
+          )}
           {error.action === 'open_settings' && (
             <button
               id="error-open-settings-btn"

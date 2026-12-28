@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flowvoice-shell-v2';
+const CACHE_NAME = 'flowvoice-shell-v3';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

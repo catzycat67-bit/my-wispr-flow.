@@ -1,10 +1,6 @@
 export type OutputMode = 'clean' | 'message' | 'email' | 'bullets' | 'translate';
 
-export type GeminiModelId =
-  | 'gemini-helium'
-  | 'gemini-3.5-flash-lite'
-  | 'gemini-4-neon'
-  | 'gemini-4-carbon';
+export type GeminiModelId = 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
 
 export interface OutputModeMeta {
   id: OutputMode;
@@ -55,28 +51,16 @@ export interface GeminiModelOption {
 
 export const GEMINI_MODELS: GeminiModelOption[] = [
   {
-    id: 'gemini-helium',
-    label: 'Gemini Helium',
-    badge: 'Default · Fast',
-    description: 'Fast, high-accuracy daily driver with minimal-thinking low latency.',
+    id: 'gemini-2.5-flash',
+    label: 'Gemini 2.5 Flash',
+    badge: 'Default · Balanced',
+    description: 'Fast, accurate audio transcription and Wispr-style text cleanup.',
   },
   {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash-Lite',
-    badge: 'Ultra-Light',
-    description: 'Lowest cost and fastest throughput for quick short voice notes.',
-  },
-  {
-    id: 'gemini-4-neon',
-    label: 'Gemini 4 Neon',
-    badge: 'Frontier · Paid',
-    description: 'Frontier intelligence for nuanced professional writing and translation.',
-  },
-  {
-    id: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon',
-    badge: 'Deepest · Paid',
-    description: 'Maximum reasoning accuracy for dense technical dictation.',
+    id: 'gemini-2.5-flash-lite',
+    label: 'Gemini 2.5 Flash-Lite',
+    badge: 'Ultra-Fast · Lite',
+    description: 'Lowest latency and highest throughput for quick voice notes.',
   },
 ];
 
@@ -113,7 +97,7 @@ export interface HistoryItem {
   targetLanguage?: string;
   createdAt: number;
   durationMs: number;
-  model: GeminiModelId;
+  model: string;
 }
 
 export type FlowVoiceErrorCode =
@@ -132,6 +116,7 @@ export interface FlowVoiceAppError {
   code: FlowVoiceErrorCode;
   title: string;
   message: string;
+  details?: string;
   action?: 'open_settings';
 }
 

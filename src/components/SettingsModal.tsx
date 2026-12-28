@@ -55,7 +55,7 @@ function SettingsModalContent({
   const handleSave = () => {
     onSaveSettings({
       ...draft,
-      apiKey: draft.apiKey.trim(),
+      apiKey: draft.apiKey.replace(/[\r\n]+/g, '').trim(),
       targetLanguage: draft.targetLanguage.trim() || 'English',
     });
     onClose();
@@ -156,8 +156,7 @@ function SettingsModalContent({
             </div>
             <p className="text-[11px] leading-relaxed text-ink-500">
               Never hardcoded or uploaded to any third-party server. Audio goes straight from your
-              device to <code className="font-mono text-ink-400">generativelanguage.googleapis.com</code>{' '}
-              with <code className="font-mono text-ink-400">store: false</code>.
+              device to <code className="font-mono text-ink-400">generativelanguage.googleapis.com</code>.
             </p>
           </div>
 

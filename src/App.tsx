@@ -214,7 +214,10 @@ export default function App() {
         setAppError({
           code: 'API_ERROR',
           title: 'Unexpected Error',
-          message: err instanceof Error ? err.message : 'Something went wrong while transcribing.',
+          message:
+            err instanceof Error
+              ? `${err.name}: ${err.message}`
+              : String(err || 'Something went wrong while transcribing.'),
         });
       }
     } finally {

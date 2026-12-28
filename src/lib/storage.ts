@@ -12,7 +12,7 @@ const MAX_HISTORY_ITEMS = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   apiKey: '',
-  model: 'gemini-helium',
+  model: 'gemini-2.5-flash',
   autoCopy: true,
   customDictionary: '',
   targetLanguage: 'English',
@@ -20,11 +20,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const VALID_MODELS = new Set<string>(GEMINI_MODELS.map((m) => m.id));
 
-function sanitizeModel(rawModel: unknown): GeminiModelId {
+export function cleanApiKey(rawKey: string): string {
+  return rawKey.replace(/[\r\n]+/g, '').trim();
+}
+
+export function sanitizeModel(rawModel: unknown): GeminiModelId {
   if (typeof rawModel === 'string' && VALID_MODELS.has(rawModel)) {
     return rawModel as GeminiModelId;
   }
-  return 'gemini-helium';
+  return 'gemini-2.5-flash';
 }
 
 export function loadSettings(): AppSettings {
@@ -34,7 +38,10 @@ export function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
 
     return {
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : DEFAULT_SETTINGS.apiKey,
+      apiKey:
+        typeof parsed.apiKey === 'string'
+          ? cleanApiKey(parsed.apiKey)
+          : DEFAULT_SETTINGS.apiKey,
       model: sanitizeModel(parsed.model),
       autoCopy:
         typeof parsed.autoCopy === 'boolean' ? parsed.autoCopy : DEFAULT_SETTINGS.autoCopy,
@@ -54,7 +61,12 @@ export function loadSettings(): AppSettings {
 
 export function saveSettings(settings: AppSettings): void {
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    const sanitized: AppSettings = {
+      ...settings,
+      apiKey: cleanApiKey(settings.apiKey),
+      model: sanitizeModel(settings.model),
+    };
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized));
   } catch {
     // Ignore storage quota errors in private browsing modes
   }
