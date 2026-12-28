@@ -2,6 +2,7 @@
   "name": "FlowVoice — Instant AI Voice Dictation",
   "short_name": "FlowVoice",
   "description": "Fast, open-source voice dictation and single-call AI text cleanup powered by your own Gemini API key.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

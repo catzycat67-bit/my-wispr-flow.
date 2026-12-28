@@ -177,7 +177,7 @@ export function OutputWorkspace({
           onChange={(e) => onChangeText(e.target.value)}
           placeholder={modeMeta.placeholder}
           aria-label="Cleaned dictation output"
-          className="slim-scrollbar w-full flex-1 resize-none bg-transparent p-4 text-[15px] leading-relaxed text-ink-100 placeholder:text-ink-500 focus:outline-none"
+          className="slim-scrollbar w-full flex-1 resize-none bg-transparent p-4 text-base leading-relaxed text-ink-100 placeholder:text-ink-500 focus:outline-none sm:text-[15px]"
         />
 
         {/* Processing Shimmer Overlay Bar */}

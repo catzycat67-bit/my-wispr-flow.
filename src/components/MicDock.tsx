@@ -46,6 +46,7 @@ export function MicDock({
   const pressActiveRef = useRef(false);
   const isHoldingRef = useRef(false);
   const holdTimerRef = useRef<number | null>(null);
+  const lastPointerOrKeyTsRef = useRef<number>(0);
 
   const isRecording = recorderState === 'recording';
   const isRequesting = recorderState === 'requesting_permission';
@@ -58,7 +59,21 @@ export function MicDock({
   };
 
   useEffect(() => {
-    if (!isRecording && !isRequesting) {
+    if (isRecording) {
+      // Only start push-to-hold timer once recording has actually begun AND finger is still pressed
+      if (pressActiveRef.current) {
+        clearHoldTimer();
+        holdTimerRef.current = window.setTimeout(() => {
+          if (pressActiveRef.current) {
+            isHoldingRef.current = true;
+            setIsHolding(true);
+          }
+        }, HOLD_THRESHOLD_MS);
+      }
+      return () => clearHoldTimer();
+    }
+
+    if (!isRequesting) {
       clearHoldTimer();
       pressActiveRef.current = false;
       isHoldingRef.current = false;
@@ -73,6 +88,7 @@ export function MicDock({
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    lastPointerOrKeyTsRef.current = performance.now();
     e.preventDefault();
 
     if (isProcessing || isRequesting) return;
@@ -92,7 +108,7 @@ export function MicDock({
       return;
     }
 
-    // Starting a new recording: determine Tap vs Hold
+    // Starting a new recording: track pointer down; hold timer begins once getUserMedia starts recording
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -102,19 +118,13 @@ export function MicDock({
     pressActiveRef.current = true;
     isHoldingRef.current = false;
     setIsHolding(false);
-
     clearHoldTimer();
-    holdTimerRef.current = window.setTimeout(() => {
-      if (pressActiveRef.current) {
-        isHoldingRef.current = true;
-        setIsHolding(true);
-      }
-    }, HOLD_THRESHOLD_MS);
 
     onStart();
   };
 
   const handlePointerUpOrCancel = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    lastPointerOrKeyTsRef.current = performance.now();
     clearHoldTimer();
     if (!pressActiveRef.current) return;
     pressActiveRef.current = false;
@@ -137,6 +147,23 @@ export function MicDock({
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
+    if (e.repeat) return;
+    lastPointerOrKeyTsRef.current = performance.now();
+    if (isProcessing || isRequesting) return;
+    if (!hasApiKey && !isRecording) {
+      onRequireApiKey();
+      return;
+    }
+    if (isRecording) {
+      onStop();
+    } else {
+      onStart();
+    }
+  };
+
+  const handleClick = () => {
+    // Deduplicate browser-synthesized click following pointerdown/pointerup or Space/Enter keydown
+    if (performance.now() - lastPointerOrKeyTsRef.current < 350) return;
     if (isProcessing || isRequesting) return;
     if (!hasApiKey && !isRecording) {
       onRequireApiKey();
@@ -240,18 +267,23 @@ export function MicDock({
         <button
           id="mic-record-btn"
           type="button"
-          disabled={isProcessing || isRequesting}
+          disabled={isProcessing}
+          aria-disabled={isProcessing || isRequesting}
+          aria-busy={isProcessing || isRequesting}
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUpOrCancel}
           onPointerCancel={handlePointerUpOrCancel}
           onKeyDown={handleKeyDown}
+          onClick={handleClick}
           onContextMenu={(e) => e.preventDefault()}
           aria-label={
             isRecording
               ? 'Stop dictation'
               : isProcessing
                 ? 'Processing dictation'
-                : 'Tap or hold to dictate'
+                : isRequesting
+                  ? 'Requesting microphone permission'
+                  : 'Tap or hold to dictate'
           }
           className={`group relative flex h-18 w-18 touch-none select-none items-center justify-center rounded-full border transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink-200 ${
             isRecording

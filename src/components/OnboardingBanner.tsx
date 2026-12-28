@@ -56,7 +56,7 @@ export function OnboardingBanner({ onSaveApiKey, onOpenSettings }: OnboardingBan
             placeholder="Paste Gemini API key (AIza...)"
             autoComplete="off"
             spellCheck={false}
-            className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 pr-9 pl-3 font-mono text-xs text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none"
+            className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 pr-9 pl-3 font-mono text-base text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none sm:text-xs"
           />
           <button
             id="onboarding-toggle-key-visibility"

@@ -20,6 +20,11 @@ export function useAudioRecorder() {
   const [waveformBars, setWaveformBars] = useState<number[]>(IDLE_BARS);
   const [activeMimeType, setActiveMimeType] = useState<string>('');
 
+  const isMountedRef = useRef<boolean>(true);
+  const opIdRef = useRef<number>(0);
+  const recorderStateRef = useRef<RecorderState>('idle');
+  const stoppingPromiseRef = useRef<Promise<RecordedClip> | null>(null);
+  const detectedMimeRef = useRef<string>('');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -28,6 +33,13 @@ export function useAudioRecorder() {
   const startTimeRef = useRef<number>(0);
   const chunksRef = useRef<BlobPart[]>([]);
   const cancelledRef = useRef<boolean>(false);
+
+  const updateRecorderState = useCallback((next: RecorderState) => {
+    recorderStateRef.current = next;
+    if (isMountedRef.current) {
+      setRecorderState(next);
+    }
+  }, []);
 
   const cleanupMediaResources = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -47,11 +59,16 @@ export function useAudioRecorder() {
 
     analyserRef.current = null;
     mediaRecorderRef.current = null;
-    setWaveformBars(IDLE_BARS);
+    if (isMountedRef.current) {
+      setWaveformBars(IDLE_BARS);
+    }
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      opIdRef.current += 1;
       cleanupMediaResources();
     };
   }, [cleanupMediaResources]);
@@ -63,6 +80,7 @@ export function useAudioRecorder() {
     const freqData = new Uint8Array(analyser.frequencyBinCount);
 
     const tick = () => {
+      if (!isMountedRef.current) return;
       const elapsed = performance.now() - startTimeRef.current;
       setDurationMs(elapsed);
 
@@ -79,7 +97,10 @@ export function useAudioRecorder() {
             Math.floor(distFromCenter * (usableBins * 0.72)) + (i % 3)
           );
           const raw = freqData[binIndex] / 255;
-          const shaped = Math.min(1, Math.max(0.12, Math.pow(raw, 0.85) * (1.08 - distFromCenter * 0.28)));
+          const shaped = Math.min(
+            1,
+            Math.max(0.12, Math.pow(raw, 0.85) * (1.08 - distFromCenter * 0.28))
+          );
           nextBars.push(shaped);
         }
 
@@ -106,11 +127,20 @@ export function useAudioRecorder() {
       });
     }
 
+    if (recorderStateRef.current !== 'idle' || stoppingPromiseRef.current !== null) {
+      return;
+    }
+
+    opIdRef.current += 1;
+    const opId = opIdRef.current;
+
     cleanupMediaResources();
     cancelledRef.current = false;
     chunksRef.current = [];
-    setDurationMs(0);
-    setRecorderState('requesting_permission');
+    if (isMountedRef.current) {
+      setDurationMs(0);
+    }
+    updateRecorderState('requesting_permission');
 
     let stream: MediaStream;
     try {
@@ -122,7 +152,13 @@ export function useAudioRecorder() {
         },
       });
     } catch (err) {
-      setRecorderState('idle');
+      if (opIdRef.current === opId) {
+        updateRecorderState('idle');
+      }
+      if (!isMountedRef.current || opIdRef.current !== opId || cancelledRef.current) {
+        return;
+      }
+
       const domErr = err as DOMException | undefined;
       if (
         domErr?.name === 'NotAllowedError' ||
@@ -152,6 +188,11 @@ export function useAudioRecorder() {
       });
     }
 
+    if (!isMountedRef.current || opIdRef.current !== opId || cancelledRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+
     streamRef.current = stream;
 
     // Set up Web Audio analyser for live waveform
@@ -163,6 +204,14 @@ export function useAudioRecorder() {
         const ctx = new AudioContextCtor();
         if (ctx.state === 'suspended') {
           await ctx.resume().catch(() => {});
+        }
+        if (!isMountedRef.current || opIdRef.current !== opId || cancelledRef.current) {
+          ctx.close().catch(() => {});
+          stream.getTracks().forEach((track) => track.stop());
+          if (streamRef.current === stream) {
+            streamRef.current = null;
+          }
+          return;
         }
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
@@ -177,6 +226,8 @@ export function useAudioRecorder() {
     }
 
     const detectedMime = detectSupportedRecorderMime();
+    detectedMimeRef.current = detectedMime;
+
     let recorder: MediaRecorder;
     try {
       recorder = detectedMime
@@ -186,28 +237,80 @@ export function useAudioRecorder() {
       recorder = new MediaRecorder(stream);
     }
 
-    const resolvedMime = recorder.mimeType || detectedMime || 'audio/webm';
-    setActiveMimeType(resolvedMime);
-
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data && event.data.size > 0) {
         chunksRef.current.push(event.data);
+        if (event.data.type && isMountedRef.current) {
+          setActiveMimeType((prev) => prev || event.data.type);
+        }
       }
     };
+
+    // Default interruption cleanup if OS (e.g. incoming call / Siri) stops capture externally
+    recorder.onstop = () => {
+      if (stoppingPromiseRef.current !== null) return;
+      chunksRef.current = [];
+      cleanupMediaResources();
+      updateRecorderState('idle');
+      if (isMountedRef.current) {
+        setDurationMs(0);
+      }
+    };
+
+    recorder.onerror = () => {
+      if (stoppingPromiseRef.current !== null) return;
+      chunksRef.current = [];
+      cleanupMediaResources();
+      updateRecorderState('idle');
+      if (isMountedRef.current) {
+        setDurationMs(0);
+      }
+    };
+
+    stream.getTracks().forEach((track) => {
+      track.addEventListener('ended', () => {
+        if (mediaRecorderRef.current === recorder && recorder.state !== 'inactive') {
+          try {
+            recorder.stop();
+          } catch {
+            cleanupMediaResources();
+            updateRecorderState('idle');
+          }
+        }
+      });
+    });
 
     mediaRecorderRef.current = recorder;
     startTimeRef.current = performance.now();
     recorder.start(100);
-    setRecorderState('recording');
+
+    const resolvedMime = recorder.mimeType || detectedMime || 'audio/webm';
+    if (isMountedRef.current) {
+      setActiveMimeType(resolvedMime);
+    }
+    updateRecorderState('recording');
     startVisualizerLoop();
-  }, [cleanupMediaResources, startVisualizerLoop]);
+  }, [cleanupMediaResources, startVisualizerLoop, updateRecorderState]);
 
   const stopRecording = useCallback((): Promise<RecordedClip> => {
-    return new Promise((resolve, reject) => {
+    if (stoppingPromiseRef.current !== null) {
+      return stoppingPromiseRef.current;
+    }
+
+    // If stop is requested while getUserMedia is still awaiting OS permission, abort cleanly
+    if (recorderStateRef.current === 'requesting_permission') {
+      opIdRef.current += 1;
+      cancelledRef.current = true;
+      cleanupMediaResources();
+      updateRecorderState('idle');
+      return Promise.reject(new DOMException('Recording cancelled', 'AbortError'));
+    }
+
+    const stopPromise = new Promise<RecordedClip>((resolve, reject) => {
       const recorder = mediaRecorderRef.current;
       if (!recorder || recorder.state === 'inactive') {
         cleanupMediaResources();
-        setRecorderState('idle');
+        updateRecorderState('idle');
         reject(
           new FlowVoiceException({
             code: 'TOO_SHORT',
@@ -219,14 +322,20 @@ export function useAudioRecorder() {
       }
 
       const finalElapsed = performance.now() - startTimeRef.current;
-      const recordedMime = recorder.mimeType || activeMimeType || 'audio/webm';
 
       recorder.onstop = () => {
         const chunks = chunksRef.current;
         chunksRef.current = [];
+        const chunkMime =
+          chunks.find((c): c is Blob => c instanceof Blob && Boolean(c.type))?.type || '';
+        const finalMime =
+          recorder.mimeType || chunkMime || detectedMimeRef.current || activeMimeType || 'audio/webm';
+
         cleanupMediaResources();
-        setRecorderState('idle');
-        setDurationMs(0);
+        updateRecorderState('idle');
+        if (isMountedRef.current) {
+          setDurationMs(0);
+        }
 
         if (cancelledRef.current) {
           cancelledRef.current = false;
@@ -234,7 +343,7 @@ export function useAudioRecorder() {
           return;
         }
 
-        const blob = new Blob(chunks, { type: recordedMime });
+        const blob = new Blob(chunks, { type: finalMime });
         if (finalElapsed < MIN_RECORDING_MS || blob.size === 0) {
           reject(
             new FlowVoiceException({
@@ -248,7 +357,7 @@ export function useAudioRecorder() {
 
         resolve({
           blob,
-          mimeType: recordedMime,
+          mimeType: finalMime,
           durationMs: Math.round(finalElapsed),
         });
       };
@@ -257,7 +366,7 @@ export function useAudioRecorder() {
         recorder.stop();
       } catch {
         cleanupMediaResources();
-        setRecorderState('idle');
+        updateRecorderState('idle');
         reject(
           new FlowVoiceException({
             code: 'TOO_SHORT',
@@ -266,10 +375,16 @@ export function useAudioRecorder() {
           })
         );
       }
+    }).finally(() => {
+      stoppingPromiseRef.current = null;
     });
-  }, [activeMimeType, cleanupMediaResources]);
+
+    stoppingPromiseRef.current = stopPromise;
+    return stopPromise;
+  }, [activeMimeType, cleanupMediaResources, updateRecorderState]);
 
   const cancelRecording = useCallback(() => {
+    opIdRef.current += 1;
     cancelledRef.current = true;
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== 'inactive') {
@@ -277,15 +392,19 @@ export function useAudioRecorder() {
         recorder.stop();
       } catch {
         cleanupMediaResources();
-        setRecorderState('idle');
-        setDurationMs(0);
+        updateRecorderState('idle');
+        if (isMountedRef.current) {
+          setDurationMs(0);
+        }
       }
     } else {
       cleanupMediaResources();
-      setRecorderState('idle');
-      setDurationMs(0);
+      updateRecorderState('idle');
+      if (isMountedRef.current) {
+        setDurationMs(0);
+      }
     }
-  }, [cleanupMediaResources]);
+  }, [cleanupMediaResources, updateRecorderState]);
 
   return {
     recorderState,

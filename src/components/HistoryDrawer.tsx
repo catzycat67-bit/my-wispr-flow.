@@ -105,7 +105,7 @@ function HistoryDrawerContent({
         className="safe-bottom flex h-[88dvh] w-full flex-col rounded-t-3xl border-t border-obsidian-700 bg-obsidian-900 shadow-2xl sm:h-full sm:max-w-md sm:rounded-none sm:border-t-0 sm:border-l"
       >
         {/* Drawer Header */}
-        <div className="safe-top flex items-center justify-between border-b border-obsidian-700/80 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-obsidian-700/80 px-5 py-4 sm:pt-[max(1rem,env(safe-area-inset-top))]">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-ink-400" />
             <h2 id="history-drawer-title" className="text-base font-semibold text-ink-100">
@@ -161,7 +161,7 @@ function HistoryDrawerContent({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search past dictations..."
-              className="surface-inset h-9 w-full rounded-xl border border-obsidian-700 pr-3 pl-8.5 text-xs text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none"
+              className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 pr-3 pl-8.5 text-base text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none sm:h-9 sm:text-xs"
             />
           </div>
 

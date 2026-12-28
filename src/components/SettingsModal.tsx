@@ -128,7 +128,7 @@ function SettingsModalContent({
                   placeholder="Paste your Gemini API key (AIza...)"
                   autoComplete="off"
                   spellCheck={false}
-                  className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 pr-9 pl-3 font-mono text-xs text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none"
+                  className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 pr-9 pl-3 font-mono text-base text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none sm:text-xs"
                 />
                 <button
                   id="settings-toggle-key-visibility"
@@ -253,7 +253,7 @@ function SettingsModalContent({
                   setDraft({ ...draft, targetLanguage: e.target.value });
                 }
               }}
-              className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 px-3 text-xs text-ink-100 focus:border-ink-400 focus:outline-none"
+              className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 px-3 text-base text-ink-100 focus:border-ink-400 focus:outline-none sm:text-xs"
             >
               {TARGET_LANGUAGES.map((lang) => (
                 <option key={lang} value={lang} className="bg-obsidian-900 text-ink-100">
@@ -272,7 +272,7 @@ function SettingsModalContent({
                 value={draft.targetLanguage}
                 onChange={(e) => setDraft({ ...draft, targetLanguage: e.target.value })}
                 placeholder="Enter target language (e.g. Swahili, Polish, Tagalog)"
-                className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 px-3 text-xs text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none"
+                className="surface-inset h-10 w-full rounded-xl border border-obsidian-700 px-3 text-base text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none sm:text-xs"
               />
             )}
           </div>
@@ -298,7 +298,7 @@ function SettingsModalContent({
               value={draft.customDictionary}
               onChange={(e) => setDraft({ ...draft, customDictionary: e.target.value })}
               placeholder="Comma-separated names, slang, acronyms, or brands (e.g. FlowVoice, Antigravity, Supabase, Chinedu, SaaS)"
-              className="surface-inset slim-scrollbar w-full resize-none rounded-xl border border-obsidian-700 p-3 text-xs leading-relaxed text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none"
+              className="surface-inset slim-scrollbar w-full resize-none rounded-xl border border-obsidian-700 p-3 text-base leading-relaxed text-ink-100 placeholder:text-ink-500 focus:border-ink-400 focus:outline-none sm:text-xs"
             />
 
             {parsedTerms.length > 0 && (

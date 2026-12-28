@@ -36,13 +36,18 @@ export function detectSupportedRecorderMime(): string {
 export function normalizeGeminiAudioMime(rawMime: string): string {
   const base = (rawMime || '').split(';')[0].trim().toLowerCase();
 
-  if (base === 'audio/x-m4a' || base === 'video/mp4') {
+  if (
+    base === 'audio/x-m4a' ||
+    base === 'audio/m4a' ||
+    base === 'audio/mp4a-latm' ||
+    base === 'video/mp4'
+  ) {
     return 'audio/mp4';
   }
   if (base === 'video/webm') {
     return 'audio/webm';
   }
-  if (base === 'audio/x-wav') {
+  if (base === 'audio/x-wav' || base === 'audio/wave') {
     return 'audio/wav';
   }
   if (base === 'audio/mpeg3' || base === 'audio/x-mpeg-3') {
@@ -54,9 +59,21 @@ export function normalizeGeminiAudioMime(rawMime: string): string {
 
 /**
  * Encodes a recorded audio Blob into a raw Base64 payload (without the
- * data:...;base64, prefix) using the browser's native FileReader.
+ * data:...;base64, prefix) using the browser's native FileReader (with an
+ * ArrayBuffer fallback for Worker/Node runtimes lacking FileReader).
  */
-export function blobToBase64(blob: Blob): Promise<string> {
+export async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof FileReader === 'undefined') {
+    const buffer = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  }
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onloadend = () => {
