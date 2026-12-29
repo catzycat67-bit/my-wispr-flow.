@@ -1,16 +1,21 @@
 import {
+  Activity,
+  AlertCircle,
   ArrowUpRight,
   BookOpen,
   Check,
+  CheckCircle2,
   Cpu,
   Eye,
   EyeOff,
   Globe,
   KeyRound,
+  Loader2,
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { type ConnectionTestResult, testGeminiConnection } from '../lib/gemini';
 import { parseDictionaryTerms } from '../lib/prompts';
 import {
   type AppSettings,
@@ -41,6 +46,9 @@ function SettingsModalContent({
   const [customLanguageMode, setCustomLanguageMode] = useState(
     () => !TARGET_LANGUAGES.includes(settings.targetLanguage)
   );
+  const [isTestingConnection, setIsTestingConnection] = useState(false);
+  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  const testAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -50,9 +58,43 @@ function SettingsModalContent({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  useEffect(() => {
+    return () => {
+      testAbortRef.current?.abort();
+    };
+  }, []);
+
   const parsedTerms = parseDictionaryTerms(draft.customDictionary);
 
+  const handleTestConnection = async () => {
+    testAbortRef.current?.abort();
+    const controller = new AbortController();
+    testAbortRef.current = controller;
+
+    setIsTestingConnection(true);
+    setTestResult(null);
+
+    try {
+      const result = await testGeminiConnection({
+        apiKey: draft.apiKey,
+        model: draft.model,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setTestResult(result);
+      }
+    } catch {
+      // Aborted when modal closed or re-triggered
+    } finally {
+      if (testAbortRef.current === controller) {
+        testAbortRef.current = null;
+        setIsTestingConnection(false);
+      }
+    }
+  };
+
   const handleSave = () => {
+    testAbortRef.current?.abort();
     onSaveSettings({
       ...draft,
       apiKey: draft.apiKey.replace(/[\r\n]+/g, '').trim(),
@@ -124,7 +166,10 @@ function SettingsModalContent({
                   id="settings-api-key-input"
                   type={showKey ? 'text' : 'password'}
                   value={draft.apiKey}
-                  onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
+                  onChange={(e) => {
+                    setDraft({ ...draft, apiKey: e.target.value });
+                    setTestResult(null);
+                  }}
                   placeholder="Paste your Gemini API key (AIza...)"
                   autoComplete="off"
                   spellCheck={false}
@@ -145,7 +190,10 @@ function SettingsModalContent({
                 <button
                   id="settings-clear-key-btn"
                   type="button"
-                  onClick={() => setDraft({ ...draft, apiKey: '' })}
+                  onClick={() => {
+                    setDraft({ ...draft, apiKey: '' });
+                    setTestResult(null);
+                  }}
                   title="Remove saved API key"
                   aria-label="Clear saved API key"
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-obsidian-700 bg-obsidian-850 text-ink-400 hover:border-signal-amber/50 hover:text-signal-amber"
@@ -154,6 +202,55 @@ function SettingsModalContent({
                 </button>
               )}
             </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <button
+                id="settings-test-connection-btn"
+                type="button"
+                onClick={handleTestConnection}
+                disabled={isTestingConnection}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-obsidian-700 bg-obsidian-850 px-3 text-xs font-medium text-ink-100 transition-colors hover:border-obsidian-600 hover:bg-obsidian-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isTestingConnection ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-signal-amber" />
+                ) : (
+                  <Activity className="h-3.5 w-3.5 text-signal-emerald" />
+                )}
+                <span>{isTestingConnection ? 'Testing…' : 'Test API Connection'}</span>
+              </button>
+              <span className="font-mono text-[10px] text-ink-500">{draft.model}</span>
+            </div>
+
+            {testResult && (
+              <div
+                id="settings-test-connection-result"
+                role="status"
+                className={`rounded-xl border px-3 py-2.5 text-[11px] leading-relaxed ${
+                  testResult.ok
+                    ? 'border-signal-emerald/40 bg-signal-emerald/10 text-ink-100'
+                    : 'border-signal-amber/40 bg-signal-amber/10 text-ink-100'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {testResult.ok ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-signal-emerald" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-signal-amber" />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="font-semibold">
+                      {testResult.ok ? 'Connection OK' : 'Connection Failed'}
+                      {testResult.status ? ` (HTTP ${testResult.status})` : ''} · {testResult.model}
+                      {testResult.latencyMs > 0 ? ` · ${testResult.latencyMs}ms` : ''}
+                    </p>
+                    <p className="font-mono text-[11px] break-words text-ink-200">
+                      {testResult.message}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <p className="text-[11px] leading-relaxed text-ink-500">
               Never hardcoded or uploaded to any third-party server. Audio goes straight from your
               device to <code className="font-mono text-ink-400">generativelanguage.googleapis.com</code>.
@@ -200,7 +297,10 @@ function SettingsModalContent({
                     key={m.id}
                     id={`model-option-${m.id}`}
                     type="button"
-                    onClick={() => setDraft({ ...draft, model: m.id as GeminiModelId })}
+                    onClick={() => {
+                      setDraft({ ...draft, model: m.id as GeminiModelId });
+                      setTestResult(null);
+                    }}
                     className={`flex w-full items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors ${
                       selected
                         ? 'border-ink-200/80 bg-obsidian-800'

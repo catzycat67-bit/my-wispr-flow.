@@ -247,13 +247,16 @@ export default function App() {
       if (err instanceof FlowVoiceException) {
         setAppError(err.appError);
       } else {
+        const errName = err instanceof Error && err.name ? err.name : 'Error';
+        const errMsg = err instanceof Error ? err.message : String(err || 'Unknown error');
+        const status =
+          err && typeof err === 'object' && 'status' in err && typeof (err as { status: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : undefined;
         setAppError({
           code: 'API_ERROR',
-          title: 'Unexpected Error',
-          message:
-            err instanceof Error
-              ? `${err.name}: ${err.message}`
-              : String(err || 'Something went wrong while transcribing.'),
+          title: status ? `${errName} (HTTP ${status})` : errName,
+          message: status ? `[HTTP ${status}] ${errName}: ${errMsg}` : `${errName}: ${errMsg}`,
         });
       }
     } finally {

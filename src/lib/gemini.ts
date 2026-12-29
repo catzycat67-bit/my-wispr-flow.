@@ -38,6 +38,15 @@ interface GenerateContentResponsePayload {
 }
 
 const MAX_INLINE_AUDIO_BYTES = 15 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 60_000;
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  status?: number;
+  model: AppSettings['model'];
+  latencyMs: number;
+  message: string;
+}
 
 function redactKeyFromText(text: string, rawApiKey?: string): string {
   let redacted = text.replace(/([?&]key=)[^&\s"'<>]+/gi, '$1[REDACTED]');
@@ -49,6 +58,100 @@ function redactKeyFromText(text: string, rawApiKey?: string): string {
     }
   }
   return redacted;
+}
+
+function extractErrorStatusCode(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const record = err as Record<string, unknown>;
+  for (const key of ['status', 'statusCode']) {
+    const val = record[key];
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      return val;
+    }
+  }
+  const resp = record.response;
+  if (resp && typeof resp === 'object') {
+    const status = (resp as Record<string, unknown>).status;
+    if (typeof status === 'number' && Number.isFinite(status) && status > 0) {
+      return status;
+    }
+  }
+  return undefined;
+}
+
+function formatCaughtError(
+  err: unknown,
+  apiKey?: string,
+  fallbackStatus?: number
+): { name: string; status?: number; formatted: string } {
+  const name =
+    err instanceof Error && err.name
+      ? err.name
+      : err && typeof err === 'object' && 'name' in err && typeof (err as { name: unknown }).name === 'string'
+        ? (err as { name: string }).name
+        : 'Error';
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string'
+        ? (err as { message: string }).message
+        : String(err);
+  const status = extractErrorStatusCode(err) ?? fallbackStatus;
+  const safeMessage = redactKeyFromText(rawMessage || '(no error message)', apiKey);
+  const prefix = status ? `[HTTP ${status}] ` : '';
+  return {
+    name,
+    status,
+    formatted: `${prefix}${name}: ${safeMessage}`,
+  };
+}
+
+async function fetchTextWithTimeout(
+  url: string,
+  init: Omit<RequestInit, 'signal'>,
+  externalSignal?: AbortSignal,
+  timeoutMs = FETCH_TIMEOUT_MS
+): Promise<{ response: Response; rawBody: string }> {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timerId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+    const rawBody = await response.text();
+    return { response, rawBody };
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timerId);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 }
 
 function isNoSpeechSentinel(text: string): boolean {
@@ -68,6 +171,119 @@ function extractGenerateContentText(payload: GenerateContentResponsePayload): st
     }
   }
   return '';
+}
+
+export async function testGeminiConnection(params: {
+  apiKey: string;
+  model: AppSettings['model'];
+  signal?: AbortSignal;
+}): Promise<ConnectionTestResult> {
+  const apiKey = cleanApiKey(params.apiKey).trim();
+  const model = sanitizeModel(params.model);
+  const startedAt = performance.now();
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      model,
+      latencyMs: 0,
+      message: 'Please paste your Gemini API key above before testing.',
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      model,
+      latencyMs: Math.round(performance.now() - startedAt),
+      message: 'OfflineError: Device reports navigator.onLine === false.',
+    };
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  try {
+    const { response, rawBody } = await fetchTextWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: 'Reply with OK' }],
+            },
+          ],
+        }),
+      },
+      params.signal,
+      FETCH_TIMEOUT_MS
+    );
+
+    const latencyMs = Math.round(performance.now() - startedAt);
+    let data: GenerateContentResponsePayload = {};
+    let parsedJsonOk = false;
+    if (rawBody) {
+      try {
+        data = JSON.parse(rawBody) as GenerateContentResponsePayload;
+        parsedJsonOk = true;
+      } catch {
+        // Non-JSON response body
+      }
+    }
+
+    if (!response.ok) {
+      const httpStatusLabel = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+      const apiErrorStatus = data?.error?.status ? ` [${data.error.status}]` : '';
+      const rawDetail = data?.error?.message
+        ? redactKeyFromText(data.error.message, apiKey)
+        : rawBody
+          ? redactKeyFromText(rawBody.trim().slice(0, 320), apiKey)
+          : 'Empty error response body';
+      return {
+        ok: false,
+        status: response.status,
+        model,
+        latencyMs,
+        message: `${httpStatusLabel}${apiErrorStatus}: ${rawDetail}`,
+      };
+    }
+
+    if (!rawBody || !parsedJsonOk) {
+      return {
+        ok: false,
+        status: response.status,
+        model,
+        latencyMs,
+        message: `HTTP ${response.status}: Invalid or empty JSON body (${redactKeyFromText(rawBody.trim().slice(0, 200), apiKey) || 'empty'})`,
+      };
+    }
+
+    const reply = extractGenerateContentText(data);
+    return {
+      ok: true,
+      status: response.status,
+      model,
+      latencyMs,
+      message: reply ? `Reply: "${reply}"` : 'Connected (HTTP 200, empty text part)',
+    };
+  } catch (err) {
+    if (params.signal?.aborted) {
+      throw err;
+    }
+    const latencyMs = Math.round(performance.now() - startedAt);
+    const { status, formatted } = formatCaughtError(err, apiKey);
+    return {
+      ok: false,
+      status,
+      model,
+      latencyMs,
+      message: formatted,
+    };
+  }
 }
 
 export async function transcribeAndCleanAudio(params: {
@@ -125,54 +341,57 @@ export async function transcribeAndCleanAudio(params: {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
   let response: Response;
+  let rawBody: string;
   try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: buildSystemInstruction(mode, settings) }],
+    const result = await fetchTextWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
         },
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                inlineData: {
-                  mimeType: normalizedMime,
-                  data: base64Audio,
-                },
-              },
-              {
-                text: buildUserTurnDirective(mode, settings.targetLanguage),
-              },
-            ],
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: buildSystemInstruction(mode, settings) }],
           },
-        ],
-      }),
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: normalizedMime,
+                    data: base64Audio,
+                  },
+                },
+                {
+                  text: buildUserTurnDirective(mode, settings.targetLanguage),
+                },
+              ],
+            },
+          ],
+        }),
+      },
       signal,
-    });
+      FETCH_TIMEOUT_MS
+    );
+    response = result.response;
+    rawBody = result.rawBody;
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (signal?.aborted) {
       throw err;
     }
 
-    const underlying = redactKeyFromText(
-      err instanceof Error ? `${err.name}: ${err.message}` : String(err),
-      apiKey
-    );
+    const { name, status, formatted } = formatCaughtError(err, apiKey);
 
     throw new FlowVoiceException({
       code: 'NETWORK_ERROR',
-      title: 'Network / Fetch Error',
-      message: underlying,
+      title: status ? `${name} (HTTP ${status})` : name,
+      message: formatted,
       details: `Model: ${model} · MIME: ${normalizedMime} (${Math.round(audioBlob.size / 1024)} KB)`,
     });
   }
 
-  const rawBody = await response.text();
   let data: GenerateContentResponsePayload = {};
   let parsedJsonOk = false;
   if (rawBody) {

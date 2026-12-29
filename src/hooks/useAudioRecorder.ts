@@ -228,13 +228,21 @@ export function useAudioRecorder() {
     const detectedMime = detectSupportedRecorderMime();
     detectedMimeRef.current = detectedMime;
 
+    const AUDIO_BITS_PER_SECOND = 32000;
     let recorder: MediaRecorder;
     try {
-      recorder = detectedMime
-        ? new MediaRecorder(stream, { mimeType: detectedMime })
-        : new MediaRecorder(stream);
+      const options: MediaRecorderOptions = detectedMime
+        ? { mimeType: detectedMime, audioBitsPerSecond: AUDIO_BITS_PER_SECOND }
+        : { audioBitsPerSecond: AUDIO_BITS_PER_SECOND };
+      recorder = new MediaRecorder(stream, options);
     } catch {
-      recorder = new MediaRecorder(stream);
+      try {
+        recorder = detectedMime
+          ? new MediaRecorder(stream, { mimeType: detectedMime })
+          : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
     }
 
     recorder.ondataavailable = (event: BlobEvent) => {
