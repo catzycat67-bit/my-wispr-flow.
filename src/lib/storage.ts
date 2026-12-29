@@ -12,7 +12,7 @@ const MAX_HISTORY_ITEMS = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   apiKey: '',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   autoCopy: true,
   customDictionary: '',
   targetLanguage: 'English',
@@ -24,11 +24,15 @@ export function cleanApiKey(rawKey: string): string {
   return rawKey.replace(/[\r\n]+/g, '').trim();
 }
 
+/**
+ * Returns a supported model ID. Any legacy saved value (e.g. `gemini-2.5-flash`,
+ * `gemini-2.5-flash-lite`) or unknown value resets to `gemini-3.5-flash-lite`.
+ */
 export function sanitizeModel(rawModel: unknown): GeminiModelId {
   if (typeof rawModel === 'string' && VALID_MODELS.has(rawModel)) {
     return rawModel as GeminiModelId;
   }
-  return 'gemini-2.5-flash';
+  return 'gemini-3.5-flash-lite';
 }
 
 export function loadSettings(): AppSettings {
@@ -36,13 +40,14 @@ export function loadSettings(): AppSettings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const sanitizedModel = sanitizeModel(parsed.model);
 
-    return {
+    const resolved: AppSettings = {
       apiKey:
         typeof parsed.apiKey === 'string'
           ? cleanApiKey(parsed.apiKey)
           : DEFAULT_SETTINGS.apiKey,
-      model: sanitizeModel(parsed.model),
+      model: sanitizedModel,
       autoCopy:
         typeof parsed.autoCopy === 'boolean' ? parsed.autoCopy : DEFAULT_SETTINGS.autoCopy,
       customDictionary:
@@ -54,6 +59,12 @@ export function loadSettings(): AppSettings {
           ? parsed.targetLanguage.trim()
           : DEFAULT_SETTINGS.targetLanguage,
     };
+
+    if (parsed.model !== sanitizedModel) {
+      saveSettings(resolved);
+    }
+
+    return resolved;
   } catch {
     return DEFAULT_SETTINGS;
   }

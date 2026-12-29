@@ -1,6 +1,6 @@
 export type OutputMode = 'clean' | 'message' | 'email' | 'bullets' | 'translate';
 
-export type GeminiModelId = 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
+export type GeminiModelId = 'gemini-3.5-flash-lite' | 'gemini-3.8-flash';
 
 export interface OutputModeMeta {
   id: OutputMode;
@@ -51,16 +51,16 @@ export interface GeminiModelOption {
 
 export const GEMINI_MODELS: GeminiModelOption[] = [
   {
-    id: 'gemini-2.5-flash',
-    label: 'Gemini 2.5 Flash',
-    badge: 'Default · Balanced',
-    description: 'Fast, accurate audio transcription and Wispr-style text cleanup.',
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite',
+    badge: 'Default · Ultra-Fast',
+    description: 'Lowest latency and highest throughput for quick voice notes.',
   },
   {
-    id: 'gemini-2.5-flash-lite',
-    label: 'Gemini 2.5 Flash-Lite',
-    badge: 'Ultra-Fast · Lite',
-    description: 'Lowest latency and highest throughput for quick voice notes.',
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash',
+    badge: 'Balanced · Accurate',
+    description: 'Fast, accurate audio transcription and Wispr-style text cleanup.',
   },
 ];
 

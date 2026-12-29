@@ -1,11 +1,11 @@
 # FlowVoice
 
-**FlowVoice** is a fast, mobile-first, open-source Progressive Web App (PWA) alternative to Wispr Flow. It runs as a **100% static frontend-only web app** (React + TypeScript + Vite + Tailwind CSS v4) with **zero backend server**, sending recorded voice audio directly from your browser to the Gemini REST API (`v1beta/models/gemini-2.5-flash:generateContent`) using your own Google AI Studio API key.
+**FlowVoice** is a fast, mobile-first, open-source Progressive Web App (PWA) alternative to Wispr Flow. It runs as a **100% static frontend-only web app** (React + TypeScript + Vite + Tailwind CSS v4) with **zero backend server**, sending recorded voice audio directly from your browser to the Gemini REST API (`v1beta/models/gemini-3.5-flash-lite:generateContent`) using your own Google AI Studio API key.
 
 ## Features
 
 - **Tap-to-Dictate & Hold-to-Dictate:** Large thumb-friendly microphone dock with a live 20-bar Web Audio frequency visualizer and millisecond timer (`< 280ms` tap latches recording; holding submits as soon as you release your thumb).
-- **Single-Call Audio-to-Clean-Text:** Cross-device `MediaRecorder` detection (`audio/webm;codecs=opus`, `audio/webm`, `audio/mp4`) converts audio to Base64 `inlineData` and performs transcription + Wispr-style cleanup (removing filler words, resolving mid-sentence self-corrections, fixing punctuation) in one Gemini REST call (`gemini-2.5-flash` default, `gemini-2.5-flash-lite` selectable).
+- **Single-Call Audio-to-Clean-Text:** Cross-device `MediaRecorder` detection (`audio/webm;codecs=opus`, `audio/webm`, `audio/mp4`) converts audio to Base64 `inlineData` and performs transcription + Wispr-style cleanup (removing filler words, resolving mid-sentence self-corrections, fixing punctuation) in one Gemini REST call (`gemini-3.5-flash-lite` default, `gemini-3.8-flash` selectable).
 - **5 Quick-Switch Output Modes:**
   - **Clean:** Natural, polished dictation with filler words removed.
   - **Message:** Casual, concise phrasing for WhatsApp, SMS, Slack, and DMs.

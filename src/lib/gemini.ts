@@ -228,7 +228,10 @@ export async function transcribeAndCleanAudio(params: {
         code: 'RATE_LIMITED',
         title: `Quota / Rate Limit (${httpStatusLabel})`,
         message: fullDiagnosticMessage,
-        details: 'Tip: You can switch to Gemini 2.5 Flash-Lite in Settings for higher free-tier quota.',
+        details:
+          model === 'gemini-3.5-flash-lite'
+            ? 'Tip: Wait a moment and try again, or check your Google AI Studio quota.'
+            : 'Tip: You can switch to Gemini 3.5 Flash-Lite in Settings for higher free-tier quota.',
         action: 'open_settings',
       });
     }
